@@ -564,7 +564,7 @@
         <li><strong>Names</strong> are matched to the roster. To pick a name by hand, the dropdown lists <em>Regulars</em> (played in the last 8 rounds) first, then <em>Rarely play</em>, both A–Z. "Stu" finds Stuart, "T$" finds Terrence. A name that fits two players (John, Joe) shows a <em>Which one?</em> pick; an unknown name offers <em>Add as guest</em>. Guests start with today's score as their average.</li>
         <li><strong>Guest names are editable.</strong> Picking <em>Add as guest</em> opens a name box under the dropdown, prefilled from the card. Use it when a newcomer shares a first name with someone on the roster (a second Andy, say): type a last name or initial and the row shows <em>New player</em>. A name that's already taken is flagged before anything is saved.</li>
         <li><strong>Totals are cross-checked.</strong> If the nine holes don't add up to the number in the Out column, the row is flagged with both numbers and a one-tap <em>use</em> button. Every hole and total is editable right there.</li>
-        <li><strong>Team scores are computed</strong> from the holes: best 3 of 4 balls per hole (best 2 of 3 for three-man teams), relative to par, cumulative — the same math as the running row on the card. If the card's handwritten row ends on a different number, you see both and choose.</li>
+        <li><strong>Team scores are computed</strong> from the holes: the same number of balls for every team: best 3 per hole when all teams have four players, best 2 per hole for <em>every</em> team if even one team has three (never a mix), relative to par, cumulative — the same math as the running row on the card. If the card's handwritten row ends on a different number, you see both and choose.</li>
         <li><strong>Skins are suggested:</strong> any hole where one player beat everyone outright is listed, and marked on the Skins section when you apply (untick the box to skip). Ties are left as <em>No skin</em>.</li>
         <li><strong>Tiebreaker is pre-filled</strong> from the per-hole team scores, so a tie at the top resolves itself.</li>
       </ul>
@@ -752,6 +752,18 @@
     </div>
 
     <div class="card">
+      <div class="release-entry">
+        <div class="release-header">
+          <span class="release-version">v2.20</span>
+          <span class="release-date">December 20, 2026</span>
+        </div>
+        <h3>One Scoring Rule for the Whole Round</h3>
+        <ul class="release-list">
+          <li><strong>Every team keeps the same number of scores.</strong> When all teams have four players, the scorecard upload counts the best 3 balls per hole. If even one team has three players, every team counts its best 2, four-man teams included. Before, a four-man team counted 3 while a three-man team counted 2 in the same round.</li>
+          <li>Skipping or adding a row on any card recounts every card, so the rule follows the actual team sizes.</li>
+        </ul>
+      </div>
+
       <div class="release-entry">
         <div class="release-header">
           <span class="release-version">v2.19</span>
@@ -980,7 +992,7 @@
         <ul class="release-list">
           <li><strong>Photograph the paper cards and Sheila enters the round.</strong> A new <em>📷 Upload Scorecards</em> button on the Teams and Scores tabs takes one photo per card. Sheila reads every name, all nine holes, and the Out column, then shows a review screen before anything is saved.</li>
           <li><strong>Teams from cards.</strong> Upload before teams are locked and each card becomes a team: players are checked in, unknown names can be added as guests, scores are entered, and the round is locked in — all in one tap. Upload after teams are locked and the scores land on the existing teams.</li>
-          <li><strong>Math is checked, not trusted.</strong> Rows whose holes don't add up to the written total are flagged with both numbers. Team scores are computed from the holes (best 3 of 4, relative to par, cumulative) and compared with the card's handwritten running row.</li>
+          <li><strong>Math is checked, not trusted.</strong> Rows whose holes don't add up to the written total are flagged with both numbers. Team scores are computed from the holes (best 3 per hole, or best 2 for everyone when there's a three-man team; relative to par, cumulative) and compared with the card's handwritten running row.</li>
           <li><strong>Skins and tiebreaker come for free.</strong> Outright hole winners across all cards are suggested and marked on apply; per-hole team scores pre-fill the tiebreaker so a tie at the top resolves itself.</li>
           <li>Hole-by-hole scores are now saved with the round. Setup needs the <em>read-scorecard</em> function deployed with an Anthropic key (README §9); <code>?demo=scorecards</code> runs the review on six sample cards without it.</li>
         </ul>
