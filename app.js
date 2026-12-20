@@ -1229,6 +1229,47 @@ function pasteNameKey(str) {
   return String(str).toLowerCase().replace(/[^\p{L}\p{N}$\s]/gu, ' ').replace(/\s+/g, ' ').trim();
 }
 
+// Drop list numbering and bullets: "12. Terrence (T$)", "- Joe", "• Dick" → the name.
+function stripListMarker(line) {
+  return String(line).replace(/^[\s\-–—•*·>]*(\d{1,2}\s*[.)\-:]\s*)?/u, '').trim();
+}
+
+// A commish's own teams, pasted from GroupMe. A line like "Team 1", "Team A:",
+// "Group 2 -" or "Team 3: Dick, Joe, Lee" starts a team; the names under it (one
+// per line, or split by commas, slashes, "&" or "and") belong to it until the next
+// heading. Anything before the first heading is chatter and is ignored. Returns
+// null when there are no headings, so a plain name list stays a check-in list.
+const PASTE_TEAM_HEADING = /^[^\p{L}\p{N}]*(?:team|group|grp)\s*#?\s*([A-Za-z]|\d{1,2})(?![\p{L}\p{N}])\s*[:.)\-–—]*\s*(.*)$/iu;
+function parsePastedTeams(text) {
+  const teams = [];
+  let open = false; // a blank line after a team's names closes it; notes after that are ignored
+  for (const line of String(text).split('\n')) {
+    const m = line.trim().match(PASTE_TEAM_HEADING);
+    if (m) { teams.push({ label: m[1].toUpperCase(), names: splitPastedNames(m[2]) }); open = true; continue; }
+    if (!teams.length) continue;
+    if (!line.trim()) { if (teams.at(-1).names.length) open = false; continue; }
+    if (open && !looksLikeChatter(line)) teams.at(-1).names.push(...splitPastedNames(line));
+  }
+  if (!teams.length) return null;
+  // Letters: keep "Team B" as B when every heading is a letter, otherwise A, B, C… in order.
+  const byLetter = teams.every(t => TEAMS.includes(t.label)) && new Set(teams.map(t => t.label)).size === teams.length;
+  teams.forEach((t, i) => { t.letter = byLetter ? t.label : TEAMS[i]; });
+  return teams;
+}
+
+// "Keeping 2 scores. Putt everything." is a note, not a name: names are short.
+function looksLikeChatter(line) {
+  const words = stripListMarker(line).split(/\s+/).filter(Boolean);
+  return words.length > 4 || /[.!?]\s+\S/.test(line);
+}
+
+function splitPastedNames(line) {
+  return String(line)
+    .split(/\s*(?:,|\/|&|\+|;|\band\b)\s*/i)
+    .map(stripListMarker)
+    .filter(n => pasteNameKey(n));
+}
+
 function pasteCandidates(pool, token) {
   const words = token.split(' ');
   const parts = p => pasteNameKey(p.name).split(' ');
@@ -1265,18 +1306,24 @@ function pasteCandidates(pool, token) {
   return [...new Map(candidates.map(p => [p.id, p])).values()];
 }
 
-function matchPastedNames(lines, players) {
+// preferred: ids of players RSVP'd or checked in for this round. When a name like
+// "Joe" fits several roster players and exactly one of them is preferred, it's them.
+function matchPastedNames(lines, players, preferred = new Set()) {
   const active   = players.filter(p => p.active !== false);
   const inactive = players.filter(p => p.active === false);
   const results = [];
 
   for (const raw of lines) {
-    const token = pasteNameKey(raw);
+    const token = pasteNameKey(stripListMarker(raw));
     if (!token) continue;
 
     // Active players first; inactive only if nobody active fits.
     let unique = pasteCandidates(active, token);
     if (!unique.length) unique = pasteCandidates(inactive, token);
+    if (unique.length > 1) {
+      const pick = unique.filter(p => preferred.has(p.id));
+      if (pick.length === 1) unique = pick;
+    }
 
     if (unique.length === 1) {
       results.push({ raw, matched: unique[0], ambiguous: [] });
@@ -1316,12 +1363,30 @@ function closePasteModal() {
   document.getElementById('paste-modal').classList.remove('open');
 }
 
-function submitPasteList() {
+// Unresolved rows of the last paste, with the team letter each one belongs to ('' = check-in only).
+let pasteRows = [];
+
+// Players RSVP'd (not waitlisted) or already checked in for the current round.
+async function pastePreferredIds() {
+  const ids = new Set(state.checkedIn);
+  if (db && state.currentRound) {
+    const { data } = await db.from('rsvps').select('player_id')
+      .eq('round_id', state.currentRound.id).eq('waitlisted', false);
+    (data || []).forEach(r => { if (r.player_id) ids.add(r.player_id); });
+  }
+  return ids;
+}
+
+async function submitPasteList() {
   const text = document.getElementById('paste-textarea').value;
+  const teams = parsePastedTeams(text);
+  const preferred = await pastePreferredIds();
+  if (teams) { submitPastedTeams(teams, preferred); return; }
   const lines = text.split('\n').filter(l => l.trim().length > 0);
   if (!lines.length) { toast('Paste some names first!'); return; }
 
-  const results = matchPastedNames(lines, state.players);
+  const results = matchPastedNames(lines, state.players, preferred);
+  results.forEach(r => { r.team = ''; });
 
   // Bulk check in all matched players (single re-render at end)
   let checkedCount = 0;
@@ -1349,19 +1414,79 @@ function submitPasteList() {
   document.getElementById('paste-success-msg').textContent =
     `✅ ${checkedCount} player${checkedCount !== 1 ? 's' : ''} checked in`;
 
-  const unresolved = results.filter(r => !r.matched);
+  renderPasteUnresolved(results.filter(r => !r.matched));
+}
+
+// Teams pasted from the chat: check everyone in on their team, take everyone else
+// off a team (they're checked in but not playing), and lock nothing in yet.
+function submitPastedTeams(teams, preferred) {
+  if (teams.length > TEAMS.length) { toast(`That's ${teams.length} teams — Sheila handles up to ${TEAMS.length}.`); return; }
+  if (!teams.some(t => t.names.length)) { toast('No names found under the team headings.'); return; }
+
+  const results = [];
+  for (const t of teams) {
+    for (const r of matchPastedNames(t.names, state.players, preferred)) { r.team = t.letter; results.push(r); }
+  }
+
+  const onPasted = new Set();
+  for (const r of results) {
+    if (!r.matched) continue;
+    state.checkedIn.add(r.matched.id);
+    state.teamAssignments[r.matched.id] = r.team;
+    onPasted.add(r.matched.id);
+  }
+  const leftOff = [...state.checkedIn].filter(id => !onPasted.has(id) && state.teamAssignments[id]);
+  leftOff.forEach(id => { state.teamAssignments[id] = ''; });
+
+  // These teams were made by hand, so there are no bookmaker's cards.
+  state.teamStoryMeta = { method: null, pairs: [], overflowTeams: [], adjustedTeams: [] };
+  refreshTeamNarratives();
+  persistTeamAssignmentsBulk();
+  if (!teamsInactiveExpanded && results.some(r => r.matched && isInactivePlayer(r.matched.id))) {
+    teamsInactiveExpanded = true;
+  }
+  renderPlayerAssignList();
+  renderTeamPreview();
+  updateCalc();
+
+  document.getElementById('paste-input-section').style.display = 'none';
+  document.getElementById('paste-results-section').style.display = '';
+  document.getElementById('paste-success-msg').textContent = pasteTeamsSummary();
+
+  const offNames = [...state.checkedIn]
+    .filter(id => !state.teamAssignments[id])
+    .map(id => state.players.find(p => p.id === id)?.name).filter(Boolean);
+  renderPasteUnresolved(results.filter(r => !r.matched), offNames);
+}
+
+function pasteTeamsSummary() {
+  const counts = {};
+  for (const id of state.checkedIn) {
+    const t = state.teamAssignments[id];
+    if (t) counts[t] = (counts[t] || 0) + 1;
+  }
+  const parts = TEAMS.filter(t => counts[t]).map(t => `${t} (${counts[t]})`);
+  const n = Object.values(counts).reduce((a, b) => a + b, 0);
+  return `✅ ${n} player${n !== 1 ? 's' : ''} on teams: ${parts.join(' · ')}`;
+}
+
+function renderPasteUnresolved(unresolved, offNames = []) {
+  pasteRows = unresolved;
   const unresolvedList = document.getElementById('paste-unresolved-list');
+  const offNote = offNames.length
+    ? `<div style="font-size:13px;color:var(--text-muted);margin-bottom:12px;line-height:1.5;">Checked in but not on a pasted team: <strong style="color:var(--text);">${offNames.map(escHtml).join(', ')}</strong>. They won't count toward the pot — uncheck them on the Teams tab or give them a team.</div>`
+    : '';
 
   if (!unresolved.length) {
-    unresolvedList.innerHTML = '';
+    unresolvedList.innerHTML = offNote;
     return;
   }
 
-  unresolvedList.innerHTML =
+  unresolvedList.innerHTML = offNote +
     `<div style="font-size:13px;font-weight:600;color:var(--text-muted);margin-bottom:8px;">⚠️ ${unresolved.length} unresolved name${unresolved.length !== 1 ? 's' : ''}</div>` +
     unresolved.map((r, i) => `
       <div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--border);flex-wrap:wrap;" id="paste-row-${i}">
-        <span style="font-family:'DM Mono',monospace;font-size:13px;min-width:80px;flex-shrink:0;">${escHtml(r.raw)}</span>
+        <span style="font-family:'DM Mono',monospace;font-size:13px;min-width:80px;flex-shrink:0;">${r.team ? `<span style="color:var(--gold);font-weight:600;">${r.team}</span> · ` : ''}${escHtml(r.raw)}</span>
         ${pastePlayerPicker(i, r.ambiguous)}
         <button class="btn btn-outline btn-sm" onclick="resolvePastedNameGuest('${escHtml(r.raw).replace(/'/g, "\\'")}', ${i})">+ Add Guest</button>
         <button class="btn btn-outline btn-sm" style="color:var(--text-muted);" onclick="dismissPasteRow(${i})">Skip</button>
@@ -1373,6 +1498,19 @@ function resolvePastedName(rowIndex, playerId) {
   if (!playerId) return;
   const player = state.players.find(p => p.id === playerId);
   if (!player) return;
+  const team = pasteRows[rowIndex]?.team || '';
+  if (team) {
+    state.checkedIn.add(playerId);
+    state.teamAssignments[playerId] = team;
+    persistTeamAssignment(playerId);
+    if (isInactivePlayer(playerId)) teamsInactiveExpanded = true;
+    renderPlayerAssignList();
+    renderTeamPreview();
+    updateCalc();
+    dismissPasteRow(rowIndex);
+    document.getElementById('paste-success-msg').textContent = pasteTeamsSummary();
+    return;
+  }
   if (!state.checkedIn.has(playerId)) {
     state.checkedIn.add(playerId);
     if (!state.teamAssignments[playerId]) state.teamAssignments[playerId] = '';
@@ -1383,6 +1521,10 @@ function resolvePastedName(rowIndex, playerId) {
     updateCalc();
   }
   dismissPasteRow(rowIndex);
+  bumpPasteCount();
+}
+
+function bumpPasteCount() {
   const el = document.getElementById('paste-success-msg');
   const n = parseInt(el.textContent.match(/\d+/)?.[0] || '0') + 1;
   el.textContent = `✅ ${n} player${n !== 1 ? 's' : ''} checked in`;
@@ -1422,9 +1564,20 @@ async function resolvePastedNameGuest(name, rowIndex) {
   }
 
   dismissPasteRow(rowIndex);
-  const el = document.getElementById('paste-success-msg');
-  const n = parseInt(el.textContent.match(/\d+/)?.[0] || '0') + 1;
-  el.textContent = `✅ ${n} player${n !== 1 ? 's' : ''} checked in`;
+  const team = pasteRows[rowIndex]?.team || '';
+  if (team) {
+    const guest = state.players.find(p => pasteNameKey(p.name) === pasteNameKey(name));
+    if (guest) {
+      state.teamAssignments[guest.id] = team;
+      persistTeamAssignment(guest.id);
+      renderPlayerAssignList();
+      renderTeamPreview();
+      updateCalc();
+    }
+    document.getElementById('paste-success-msg').textContent = pasteTeamsSummary();
+    return;
+  }
+  bumpPasteCount();
 }
 
 function dismissPasteRow(rowIndex) {
