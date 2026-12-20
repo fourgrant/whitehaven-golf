@@ -20,7 +20,7 @@
   <meta name="apple-mobile-web-app-title" content="Sheila">
   <meta name="theme-color" content="#1a3a2a">
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700;900&family=DM+Mono:wght@400;500&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=0a82f4a5">
+  <link rel="stylesheet" href="style.css?v=ccaf4a02">
 </head>
 <body>
 
@@ -41,13 +41,13 @@
 <div class="modal-overlay" id="paste-modal">
   <div class="modal-box modal-wide">
     <button class="modal-close" onclick="closePasteModal()">✕</button>
-    <div class="modal-title">Paste Check-In List</div>
+    <div class="modal-title">Paste Check-In List or Teams</div>
     <div id="paste-input-section">
-      <div class="modal-subtitle">Paste your group chat list — one name per line.</div>
+      <div class="modal-subtitle">Paste a list of names to check them in. Or paste the commish's teams from GroupMe (<em>Team 1</em>, then the names under it) and Sheila puts everyone on those teams.</div>
       <textarea id="paste-textarea"
         style="width:100%;height:200px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-family:'DM Mono',monospace;font-size:13px;resize:vertical;background:var(--warm-white);box-sizing:border-box;margin-top:8px;"
         placeholder="Burton&#10;Joe&#10;Benton&#10;Dick&#10;John M&#10;Boone&#10;David"></textarea>
-      <button class="btn btn-primary" style="width:100%;margin-top:12px;" onclick="submitPasteList()">Check In Players</button>
+      <button class="btn btn-primary" style="width:100%;margin-top:12px;" onclick="submitPasteList()">Check In / Set Teams</button>
     </div>
     <div id="paste-results-section" style="display:none;">
       <div id="paste-success-msg" style="font-size:15px;font-weight:600;color:var(--green);margin-bottom:12px;"></div>
@@ -514,12 +514,13 @@
       </p>
       <div class="section-label">Assign teams</div>
       <p style="font-size:14px;line-height:1.7;margin-bottom:8px;">
-        You have three options:
+        You have four options:
       </p>
       <ul style="padding-left:20px;font-size:14px;line-height:2;margin-bottom:12px;">
         <li><strong>Auto-Balance</strong> — click <em>⚖ Auto-Balance</em> to split players into even teams based on scoring averages. Sheila lines everyone up from lowest average to highest, then hands each player to whichever team currently has the weakest average and still has room (empty teams fill first). Teams are always 3- or 4-man (or a mix), distributed as evenly as the headcount allows. Best for most weeks.</li>
         <li><strong>Shuffle</strong> — click <em>🔀 Shuffle</em> to re-roll teams. Same recipe as Auto-Balance with a little luck mixed in, so the teams stay close but the faces change. Click again until you like the look of it.</li>
         <li><strong>Manual</strong> — use each player's dropdown to assign them to a team letter (A, B, C…). Use this when you want full control.</li>
+        <li><strong>Paste the commish's teams</strong> — if the teams were already made in GroupMe, copy that message and paste it into <em>📋 Paste List</em>. Sheila reads each <em>Team 1</em>, <em>Team 2</em>… heading (or <em>Team A:</em> with names on the same line) and puts the names under it on Team A, B, C… in order. Everyone is checked in on their team; anyone checked in but not on a pasted team is listed so you can uncheck them. A note after the last team ("Keeping 2 scores…") is ignored. A first name that fits two players ("Joe") goes to whoever RSVP'd. Any name Sheila can't place (a guest like "Johnny Boom") gets <strong>Pick player</strong> or <strong>+ Add Guest</strong>, and goes on that same team. Pasted teams were made by hand, so they have no bookmaker's cards.</li>
       </ul>
       <div class="section-label">Team stories</div>
       <p style="font-size:14px;line-height:1.7;margin-bottom:8px;">
@@ -751,6 +752,22 @@
     </div>
 
     <div class="card">
+      <div class="release-entry">
+        <div class="release-header">
+          <span class="release-version">v2.19</span>
+          <span class="release-date">December 20, 2026</span>
+        </div>
+        <h3>Paste the Commish's Teams</h3>
+        <ul class="release-list">
+          <li><strong>Teams made in GroupMe go straight in.</strong> Copy the commish's teams message (<em>Team 1</em> / Dick / Joe / Will / Iain…) into <em>📋 Paste List</em> on the Teams tab. Sheila checks everyone in on Teams A, B, C, D in order, and shows the headcount per team.</li>
+          <li><strong>Notes are skipped.</strong> A line after the last team, like "Keeping 2 scores. Putt everything.", isn't read as a name.</li>
+          <li><strong>RSVPs break ties.</strong> "Joe" or "Randy" matches whoever RSVP'd for the round when more than one player has that first name. This works for a plain name list too.</li>
+          <li><strong>Unknown names stay on their team.</strong> Pick a player or add a guest for a name Sheila can't place, and they land on the team they were listed under.</li>
+          <li><strong>No-shows are flagged.</strong> Anyone checked in but not on a pasted team is listed, since they won't count toward the pot.</li>
+          <li>Numbered lists like Sheila's own "1. Arthur" now match too.</li>
+        </ul>
+      </div>
+
       <div class="release-entry">
         <div class="release-header">
           <span class="release-version">v2.18</span>
@@ -1199,10 +1216,10 @@
 <!-- Supabase JS CDN -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <!-- Config (gitignored, injected at build time) -->
-<script src="config.js?v=0a82f4a5"></script>
+<script src="config.js?v=ccaf4a02"></script>
 <!-- App logic -->
-<script src="app.js?v=0a82f4a5"></script>
-<script src="scorecard.js?v=0a82f4a5"></script>
+<script src="app.js?v=ccaf4a02"></script>
+<script src="scorecard.js?v=ccaf4a02"></script>
 
 </body>
 </html>
