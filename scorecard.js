@@ -96,6 +96,7 @@ async function scHandleFiles(fileList) {
     return;
   }
   sc.cards = ok.map((r, i) => scAnalyzeCard(r.card, i, r.thumb));
+  scRecomputeAll();
   scAssignDefaultLetters();
   scRenderReview();
 }
@@ -110,6 +111,7 @@ async function scLoadFixture() {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     sc.cards = data.cards.map((c, i) => scAnalyzeCard(c, i, null));
+    scRecomputeAll();
     scAssignDefaultLetters();
     status.innerHTML = '<div class="sc-progress">Sample: the six cards from 9/27/2026 (no photos attached).</div>';
     scRenderReview();
@@ -244,12 +246,23 @@ function scRowTotal(row) {
 
 function scActiveRows(card) { return card.rows.filter(r => !r.skip); }
 
-// Team shamble score: best N of M balls per hole, relative to par, cumulative.
-// Whitehaven plays best 3 of 4 (cards are marked "x3"); best 2 of 3 for three-man teams.
+// Team shamble score: best N balls per hole, relative to par, cumulative.
+// N is one number for the whole round: 3 when every team has four players (cards are
+// marked "x3"), 2 for every team if even one team has three. Never a mix.
+function scRoundBestN() {
+  const sizes = (sc.cards || []).map(c => scActiveRows(c).length).filter(n => n > 0);
+  return sizes.length && Math.min(...sizes) <= 3 ? 2 : 3;
+}
+
+function scRecomputeAll() {
+  sc.bestN = scRoundBestN();
+  (sc.cards || []).forEach(scRecompute);
+}
+
 function scRecompute(card) {
   const rows = scActiveRows(card);
   const complete = rows.length > 0 && rows.every(r => r.holes.every(h => h !== null));
-  card.bestN = Math.max(1, rows.length - 1);
+  card.bestN = Math.max(1, Math.min(sc.bestN || 3, rows.length));
   card.perHole = null;
   card.teamComputed = null;
   if (complete) {
@@ -392,7 +405,7 @@ function scRenderReview() {
 
     const teamBits = [];
     if (card.teamComputed !== null) {
-      teamBits.push(`<strong>${scFmtRel(card.teamScore)}</strong> <span class="sc-muted">best ${card.bestN} of ${scActiveRows(card).length}, computed from the holes</span>`);
+      teamBits.push(`<strong>${scFmtRel(card.teamScore)}</strong> <span class="sc-muted">best ${card.bestN} of ${scActiveRows(card).length}${card.bestN === 2 && scActiveRows(card).length > 3 ? ' (a three-man team plays, so everyone keeps 2)' : ''}, computed from the holes</span>`);
       if (card.teamWritten !== null && card.teamWritten !== card.teamComputed && card.teamOverride === null) {
         teamBits.push(`<span class="sc-flag sc-flag-warn">Card's running row ends at ${scFmtRel(card.teamWritten)} <button class="sc-link" onclick="scUseWrittenTeam(${ci})">use ${scFmtRel(card.teamWritten)}</button></span>`);
       } else if (card.teamWritten !== null && card.teamOverride === null) {
@@ -504,7 +517,7 @@ function scSetName(ci, pi, value) {
   if (value === '__guest') { row.guest = true; if (!row.guestName) row.guestName = row.name; }
   else if (value === '__skip') row.skip = true;
   else if (value) row.playerId = value;
-  scRecompute(sc.cards[ci]);
+  scRecomputeAll();
   if (sc.mode === 'scores') scAssignDefaultLetters();
   scRenderReview();
   if (value === '__guest') {
