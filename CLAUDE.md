@@ -86,9 +86,12 @@ Team scores are manually entered (not auto-calculated from individual scores).
 | `rounds` | date, course, buyin_per_player, cth_per_player, status, team_scores (jsonb), round_state (jsonb), max_players (RSVP cap, default 24), rsvp_list_sig |
 | `round_players` | round_id, player_id, team, score, holes_won, cth_winner, cth_count, paid_in, paid_out |
 | `round_results` | round_id, player_id, team_winnings, skin_winnings, cth_winnings, total_winnings |
+| `seasons` | year, starts_on, ends_on, is_public. The Stats tab shows the newest public season, whatever the calendar says. Public read only, no client writes |
 | `rsvps` | round_id, player_id (unique per round; null = guest), name, waitlisted (set by the `rsvps_waitlist` trigger from `rounds.max_players`); email/phone legacy |
 
-RLS enabled on all tables with public read + write (commish auth is client-side — appropriate for a private friend-group app).
+`players.avg_score` / `rounds_played` span seasons and drive team making. The Stats tab's averages come from `computeSeasonStats()`, which counts only the season on show.
+
+RLS enabled on all tables with public read + write, except `seasons` (read only) (commish auth is client-side — appropriate for a private friend-group app).
 
 ## Workflow
 

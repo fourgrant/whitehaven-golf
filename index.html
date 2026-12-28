@@ -658,10 +658,12 @@
     <div class="card">
       <h2>📊 How Scoring Averages Work</h2>
       <ul style="padding-left:20px;font-size:14px;line-height:2;">
-        <li>Each player's average is the mean of their <strong>last 10 finalized rounds played in the app</strong> — the exact rounds shown when you tap their name on the Stats tab. The two always match.</li>
+        <li>Each player's average is the mean of their <strong>last 10 finalized rounds of the season</strong> — the exact rounds shown when you tap their name on the Stats tab. The two always match.</li>
         <li>Players need <strong>5+ tracked rounds</strong> to appear in the ranked leaderboard; until then they sit in the "Needs 5+ rounds to rank" section.</li>
         <li>Averages come from app-tracked rounds only — older spreadsheet numbers are placeholders that get replaced as soon as a player logs finalized rounds.</li>
-        <li>Auto-Balance uses these averages to create balanced teams, so keeping scores accurate each week matters.</li>
+        <li><strong>Seasons</strong>: the Stats tab shows one season at a time and stays on it until the next season is opened, so finished standings don't vanish on January 1. Rounds from the new year still save to History and still count toward the averages used to make teams.</li>
+        <li>Each player also has a team-making average on the Teams and Players tabs: their last 10 finalized rounds, even when those cross into a new year.</li>
+        <li>Auto-Balance uses the team-making averages to create balanced teams, so keeping scores accurate each week matters.</li>
         <li>Individual scores (entered per player in the Scores tab) feed the averages — the team shamble score does not.</li>
         <li>If the numbers ever look off, use <strong>Recalculate all stats</strong> on the Players tab to rebuild every average and round count from finalized rounds.</li>
         <li>After finalizing a round, the <strong>Stats leaderboard</strong> shows a small <strong>▲</strong> or <strong>▼</strong> next to each participant's rank — green ▲ means they moved up, red ▼ means they dropped. Only players from the most recent round are marked, and only if they had 5+ rounds before it.</li>
@@ -752,6 +754,18 @@
     </div>
 
     <div class="card">
+      <div class="release-entry">
+        <div class="release-header">
+          <span class="release-version">v2.21</span>
+          <span class="release-date">December 28, 2026</span>
+        </div>
+        <h3>Standings Go by Season</h3>
+        <ul class="release-list">
+          <li><strong>The 2026 standings stay up after New Year's.</strong> The Leaderboard, Who's Hot and player pop-ups used to follow the calendar and would have gone blank on January 1. They now stay on 2026 until the next season is opened.</li>
+          <li><strong>Averages for making teams carry over.</strong> The Teams tab still uses each player's last 10 rounds, across years.</li>
+        </ul>
+      </div>
+
       <div class="release-entry">
         <div class="release-header">
           <span class="release-version">v2.20</span>
@@ -1168,7 +1182,7 @@
   <div id="page-stats" class="page active">
     <div class="page-header">
       <h1>Player Stats</h1>
-      <p>Scoring averages sorted best to worst. Click any player for their full history.</p>
+      <p>Scoring averages sorted best to worst. Click any player to see their rounds this season.</p>
     </div>
 
     <!-- Next (open) round: date, tee time, commish, who's in -->
