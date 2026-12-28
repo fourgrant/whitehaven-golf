@@ -42,6 +42,8 @@ const state = {
   teamNarratives: {}, // team letter -> two-line bookmaker's card, rebuilt from current membership
   teamStoryMeta: { method: null, pairs: [], overflowTeams: [], adjustedTeams: [] }, // how the stories were seeded
   activityData: null, // { totalTrackedRounds, playerActivity: Map<playerId, offset> }
+  season: null,       // cached promise → { year, start, end }: the season the standings show
+  seasonStats: null,  // { totalRounds, lastRoundScores, byPlayer: Map<playerId, { avg, rounds, best, offset }> }
   seasonLedger: null, // cached promise → { year, roundIds, roundMeta, byPlayer } (The Bank + Trophy Case)
 };
 
@@ -2188,6 +2190,71 @@ function copyPayoutText() {
     });
 }
 
+// ===== SEASON =====
+// Which season the standings show is a setting in the `seasons` table, not the
+// calendar: the newest season marked public. A new year's rounds can be played and
+// finalized without changing the standings until that season is made public.
+const FALLBACK_SEASON = { year: 2026, start: '2026-01-01', end: '2026-12-31' };
+
+function loadSeason() {
+  if (!state.season) state.season = fetchSeason();
+  return state.season;
+}
+
+async function fetchSeason() {
+  if (!db) return FALLBACK_SEASON;
+  const { data, error } = await db.from('seasons')
+    .select('year, starts_on, ends_on').eq('is_public', true)
+    .order('year', { ascending: false }).limit(1).maybeSingle();
+  if (error || !data) {
+    console.error('fetchSeason:', error || 'no public season');
+    state.season = null; // allow a retry on the next call
+    return FALLBACK_SEASON;
+  }
+  return { year: data.year, start: data.starts_on, end: data.ends_on };
+}
+
+// Per-player standings for the season on show, from its finalized rounds only.
+// players.avg_score is a different number: it spans seasons and drives team making.
+async function computeSeasonStats() {
+  const stats = { totalRounds: 0, lastRoundScores: {}, byPlayer: new Map() };
+  if (!db) {
+    state.players.forEach(p => stats.byPlayer.set(p.id, { avg: p.avg_score, rounds: p.rounds_played, best: null, offset: 0 }));
+    return stats;
+  }
+
+  const season = await loadSeason();
+  const { data: rounds } = await db.from('rounds')
+    .select('id').eq('status', 'complete')
+    .gte('date', season.start).lte('date', season.end)
+    .order('date', { ascending: false });
+  if (!rounds?.length) return stats;
+  stats.totalRounds = rounds.length;
+
+  const offsets = new Map(rounds.map((r, i) => [r.id, i])); // 0 = most recent round
+  const { data: rps } = await db.from('round_players')
+    .select('round_id, player_id, score').in('round_id', rounds.map(r => r.id));
+
+  const rows = new Map();
+  (rps || []).forEach(rp => {
+    if (!rows.has(rp.player_id)) rows.set(rp.player_id, []);
+    rows.get(rp.player_id).push({ offset: offsets.get(rp.round_id), score: rp.score });
+  });
+  rows.forEach((list, id) => {
+    list.sort((a, b) => a.offset - b.offset);
+    const scores = list.map(r => r.score).filter(s => s != null);
+    const last10 = scores.slice(0, 10);
+    stats.byPlayer.set(id, {
+      avg:    last10.length ? parseFloat((last10.reduce((a, b) => a + b, 0) / last10.length).toFixed(2)) : null,
+      rounds: scores.length,
+      best:   scores.length ? Math.min(...scores) : null,
+      offset: list[0].offset,
+    });
+    if (list[0].offset === 0 && list[0].score != null) stats.lastRoundScores[id] = list[0].score;
+  });
+  return stats;
+}
+
 // ===== STATS PAGE =====
 const LEADERBOARD_MIN_ROUNDS = 5;
 
@@ -2197,14 +2264,14 @@ async function renderSuperlatives() {
   const title = document.getElementById('superlatives-title');
   if (!grid) return;
 
-  const year = new Date().getFullYear();
+  const season = await loadSeason();
+  const year   = season.year;
   if (title) title.textContent = `${year} Leaderboard`;
   if (!db) { grid.innerHTML = ''; return; }
 
-  const yearStart = `${year}-01-01`;
-
   const { data: yearRounds } = await db.from('rounds')
-    .select('id, buyin_per_player').eq('status', 'complete').gte('date', yearStart);
+    .select('id, buyin_per_player').eq('status', 'complete')
+    .gte('date', season.start).lte('date', season.end);
   const roundIds = (yearRounds || []).map(r => r.id);
   const buyinByRound = new Map((yearRounds || []).map(r => [r.id, parseFloat(r.buyin_per_player) || 12]));
 
@@ -2350,7 +2417,7 @@ function podiumTile(icon, label, places, formatVal, opts = {}) {
 }
 
 // ===== SEASON LEDGER (shared by The Bank + Trophy Case) =====
-// Loads every payout-tracked complete round for the current year and builds a
+// Loads every payout-tracked complete round for the season on show and builds a
 // chronological, per-player record so streak badges and bankroll trends can be
 // computed without re-querying. Cached as a promise on state (dedupes concurrent
 // callers); invalidated wherever activityData is reset (finalize / delete round).
@@ -2360,14 +2427,15 @@ function loadSeasonLedger() {
 }
 
 async function buildSeasonLedger() {
-  const year  = new Date().getFullYear();
+  const season = await loadSeason();
+  const year   = season.year;
   const empty = { year, roundIds: [], roundMeta: new Map(), byPlayer: new Map() };
   try {
     if (!db) return empty;
 
     const { data: rounds } = await db.from('rounds')
       .select('id, date, buyin_per_player')
-      .eq('status', 'complete').gte('date', `${year}-01-01`)
+      .eq('status', 'complete').gte('date', season.start).lte('date', season.end)
       .order('date', { ascending: true });
     if (!rounds || !rounds.length) return empty;
 
@@ -2849,28 +2917,26 @@ function computeRankChanges(players, lastRoundScores) {
   return changes;
 }
 
+// The roster with each player's season average and round count swapped in.
+// Only players with a round this season; nobody else has standings to show.
+function seasonPlayers() {
+  const byPlayer = state.seasonStats?.byPlayer || new Map();
+  return state.players.filter(p => byPlayer.has(p.id)).map(p => {
+    const s = byPlayer.get(p.id);
+    return { ...p, avg_score: s.avg, rounds_played: s.rounds };
+  })
+    // Name order first, so tied averages always rank the same way.
+    .sort((x, y) => x.name.localeCompare(y.name));
+}
+
 async function renderStats(filter) {
   const list = document.getElementById('stats-list');
   if (!list) return;
 
   if (filter == null) {
-    const [, , lastRoundScores] = await Promise.all([
-      loadPlayers(),
-      computeActivityData(),
-      (async () => {
-        if (!db) return {};
-        const { data: lastRound } = await db.from('rounds')
-          .select('id').eq('status', 'complete')
-          .order('date', { ascending: false }).limit(1).single();
-        if (!lastRound) return {};
-        const { data: rps } = await db.from('round_players')
-          .select('player_id, score').eq('round_id', lastRound.id).not('score', 'is', null);
-        const map = {};
-        (rps || []).forEach(rp => { map[rp.player_id] = rp.score; });
-        return map;
-      })()
-    ]);
-    state.rankChanges = computeRankChanges(state.players, lastRoundScores);
+    const [, seasonStats] = await Promise.all([loadPlayers(), computeSeasonStats()]);
+    state.seasonStats = seasonStats;
+    state.rankChanges = computeRankChanges(seasonPlayers(), seasonStats.lastRoundScores);
     renderNextRoundCallout(); // fire async, don't await
     renderLastRoundCallout(); // fire async, don't await
     renderSuperlatives();     // fire async, don't await — loads independently
@@ -2878,17 +2944,18 @@ async function renderStats(filter) {
     if (state.isCommish) renderBank(); // The Bank — commish-only team-balancing aid
   }
 
-  const { totalTrackedRounds, playerActivity } = state.activityData || { totalTrackedRounds: 0, playerActivity: new Map() };
+  const totalTrackedRounds = state.seasonStats?.totalRounds || 0;
+  const lastPlayed = id => state.seasonStats?.byPlayer.get(id)?.offset; // rounds ago
   const useActivityFilter = totalTrackedRounds >= 8;
 
   function isActivePlayer(p) {
     if (!useActivityFilter) return true;
-    const offset = playerActivity.get(p.id);
+    const offset = lastPlayed(p.id);
     return offset !== undefined && offset <= 7;
   }
 
   const f = (filter || '').toLowerCase();
-  const all = state.players
+  const all = seasonPlayers()
     .filter(p => !f || p.name.toLowerCase().includes(f))
     .sort((a, b) => (parseFloat(a.avg_score) || 99) - (parseFloat(b.avg_score) || 99));
 
@@ -2901,13 +2968,13 @@ async function renderStats(filter) {
   const showInactiveSection = useActivityFilter && totalTrackedRounds < 25;
   const inactiveAll = showInactiveSection
     ? all.filter(p => {
-        const offset = playerActivity.get(p.id);
+        const offset = lastPlayed(p.id);
         return offset === undefined || offset > 7;
       })
     : [];
 
   if (!all.length) {
-    list.innerHTML = '<div class="empty-state"><p>No players found.</p></div>';
+    list.innerHTML = `<div class="empty-state"><p>${f ? 'No players found.' : 'No rounds in this season yet.'}</p></div>`;
     return;
   }
 
@@ -2972,7 +3039,7 @@ async function renderStats(filter) {
     const forceExpand = !!f && inactiveAll.length > 0;
     const expanded = forceExpand || statsInactiveExpanded;
     const inactiveSuffix = p => {
-      const offset = playerActivity.get(p.id);
+      const offset = lastPlayed(p.id);
       return offset === undefined ? ' · last played: never' : ` · last played ${offset} rounds ago`;
     };
     html += `
@@ -3022,11 +3089,12 @@ async function showPlayerModal(playerId) {
   const player = state.players.find(p => p.id === playerId);
   if (!player) return;
 
-  const avg = parseFloat(player.avg_score) || 0;
+  const stats  = state.seasonStats?.byPlayer.get(playerId);
+  const avg    = parseFloat(stats?.avg) || 0;
   document.getElementById('modal-player-name').textContent   = player.name;
-  document.getElementById('modal-player-avg').textContent    = avg.toFixed(1);
-  document.getElementById('modal-player-rounds').textContent = player.rounds_played || 0;
-  document.getElementById('modal-player-best').textContent   = '—';
+  document.getElementById('modal-player-avg').textContent    = avg ? avg.toFixed(1) : '—';
+  document.getElementById('modal-player-rounds').textContent = stats?.rounds || 0;
+  document.getElementById('modal-player-best').textContent   = stats?.best ?? '—';
   document.getElementById('modal-history-list').innerHTML    = '<div class="loading">Loading…</div>';
   document.getElementById('player-modal').classList.add('open');
   renderPlayerExtras(playerId); // Trophy Case + Bankroll — fire async, fills its own nodes
@@ -3037,11 +3105,13 @@ async function showPlayerModal(playerId) {
     return;
   }
 
+  const season = await loadSeason();
   const { data } = await db
     .from('round_players')
     .select('score, team, round_id, rounds!inner(date, course, status)')
     .eq('player_id', playerId)
     .eq('rounds.status', 'complete')
+    .gte('rounds.date', season.start).lte('rounds.date', season.end)
     .not('score', 'is', null);
 
   if (!data?.length) {
@@ -3050,12 +3120,9 @@ async function showPlayerModal(playerId) {
     return;
   }
 
-  // Sort most recent first (finalized rounds only — matches the leaderboard average)
+  // Most recent first (this season's finalized rounds — matches the leaderboard average)
   const sorted = data
     .sort((a, b) => (b.rounds?.date || '').localeCompare(a.rounds?.date || ''));
-
-  const bestScore = Math.min(...sorted.map(rp => rp.score || 99));
-  document.getElementById('modal-player-best').textContent = bestScore < 99 ? bestScore : '—';
 
   const col = s => s < 37 ? '#2d5a40' : s < 40 ? '#4a8c5c' : s < 43 ? '#c9a84c' : '#b94040';
 
