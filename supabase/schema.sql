@@ -63,6 +63,25 @@ CREATE TABLE IF NOT EXISTS round_results (
   UNIQUE(round_id, player_id)
 );
 
+-- SEASONS
+-- The Stats tab shows the newest season with is_public = true. Read-only to the
+-- site's public key; flip is_public from the Supabase dashboard or a server function.
+CREATE TABLE IF NOT EXISTS seasons (
+  year       integer PRIMARY KEY,
+  starts_on  date NOT NULL,
+  ends_on    date NOT NULL,
+  is_public  boolean NOT NULL DEFAULT false,
+  CHECK (ends_on >= starts_on)
+);
+ALTER TABLE seasons ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Public read" ON seasons FOR SELECT USING (true);  -- no write policy on purpose
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON seasons FROM anon, authenticated;
+GRANT SELECT ON seasons TO anon, authenticated;
+INSERT INTO seasons (year, starts_on, ends_on, is_public) VALUES
+  (2026, '2026-01-01', '2026-12-31', true),
+  (2027, '2027-01-01', '2027-12-31', false)
+ON CONFLICT (year) DO NOTHING;
+
 -- ============================================================
 -- ROW LEVEL SECURITY
 -- ============================================================
